@@ -336,7 +336,7 @@ public class MainActivity extends Activity {
                     btAdapter.cancelDiscovery();
                 }
                 btAdapter.startDiscovery();
-            } catch (SecurityException | Exception ignored) {
+            } catch (Exception ignored) {
             }
         }
 
@@ -365,7 +365,7 @@ public class MainActivity extends Activity {
                     item.put("bonded", d.getBondState() == BluetoothDevice.BOND_BONDED);
                     arr.put(item);
                 }
-            } catch (SecurityException | Exception ignored) {
+            } catch (Exception ignored) {
             }
             return arr.toString();
         }
