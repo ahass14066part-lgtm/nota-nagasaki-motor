@@ -1,0 +1,15 @@
+*.jpeg
+*.jpg
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.bat
+*.vbs
+.env
+.env.local
+node_modules
+android
+.github
+prd.md
+revisi.md
+ZettBOT.md

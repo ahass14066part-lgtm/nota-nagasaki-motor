@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <circle cx="64" cy="64" r="62" fill="#ffffff" stroke="#f2541b" stroke-width="4"/>
+  <path d="M26 74 L26 36 L44 64 L44 36" fill="none" stroke="#185abd" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M98 44 C86 30 62 32 56 50 C50 68 68 84 86 78 C96 74 102 64 96 56 L78 56" fill="none" stroke="#d92b2b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="80" cy="30" r="5" fill="#185abd"/>
+  <text x="64" y="102" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#185abd">nagasaki motor</text>
+</svg>
