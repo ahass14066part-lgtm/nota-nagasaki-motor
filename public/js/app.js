@@ -1355,7 +1355,7 @@
             <div class="top-header-title">Detil Transaksi</div>
           </div>
           <div class="top-header-actions">
-            <button class="icon-btn icon-btn-dark" data-action="download-receipt-png" title="Simpan Gambar PNG">${ICONS.download}</button>
+            <button class="icon-btn icon-btn-dark" data-action="download-receipt-png" title="Simpan Gambar JPG">${ICONS.download}</button>
             <button class="icon-btn icon-btn-dark" data-action="print-receipt" title="Cetak Struk">${ICONS.printer}</button>
             ${themeIconBtn(true)}
           </div>
@@ -1365,8 +1365,8 @@
         ${renderReceiptHtml(tx, state.settings)}
         <div style="max-width:430px;margin:16px auto 0;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <button class="btn-secondary" data-action="print-receipt">${ICONS.printer} Print Struk</button>
-          <button class="btn-secondary" data-action="download-receipt-png">${ICONS.download} Simpan Gambar</button>
-          <button class="btn-secondary" data-action="share-wa">Kirim WhatsApp</button>
+          <button class="btn-secondary" data-action="download-receipt-png">${ICONS.download} Simpan JPG</button>
+          <button class="btn-secondary" data-action="share-wa">Kirim Nota JPG (WA)</button>
           <button class="btn-secondary" data-action="bt-print">${ICONS.bluetooth} Print Bluetooth (BLE)</button>
           <button class="btn-secondary" style="grid-column:1 / -1;" data-action="rawbt-print">${ICONS.printer} Print RawBT (Android V-TEC / Classic)</button>
           ${
@@ -3566,8 +3566,8 @@
           'Aksi Cepat Nota',
           `<div class="stack-list">
             <button class="btn-primary" id="qa-print">${ICONS.printer} Print Struk (${escapeHtml(state.settings.paper_size || '80mm')})</button>
-            <button class="btn-secondary" id="qa-png">${ICONS.download} Simpan Sebagai Gambar PNG</button>
-            <button class="btn-secondary" id="qa-wa">Kirim Ringkasan via WhatsApp</button>
+            <button class="btn-secondary" id="qa-png">${ICONS.download} Simpan Gambar Nota (JPG)</button>
+            <button class="btn-secondary" id="qa-wa">Kirim Nota JPG ke WhatsApp</button>
             <button class="btn-secondary" id="qa-rawbt">${ICONS.printer} Print RawBT (Android V-TEC / Classic)</button>
             ${hasSerial ? `<button class="btn-secondary" id="qa-serial">${ICONS.printer} Print Port COM / USB (Laptop V-TEC)</button>` : ''}
             <button class="btn-secondary" id="qa-bt">${ICONS.bluetooth} Print Thermal Bluetooth (BLE)</button>

@@ -1,12 +1,12 @@
-const CACHE_NAME = 'nota-pos-v8';
+const CACHE_NAME = 'nota-pos-v9';
 const ASSETS = [
   '/',
   '/index.html',
   '/css/styles.css?v=2.5',
-  '/js/api.js?v=2.5',
-  '/js/qr.js?v=2.5',
-  '/js/receipt.js?v=2.5',
-  '/js/app.js?v=2.5',
+  '/js/api.js?v=2.7',
+  '/js/qr.js?v=2.7',
+  '/js/receipt.js?v=2.7',
+  '/js/app.js?v=2.7',
   '/icon.svg?v=2.6',
   '/icon-192.png?v=2.6',
   '/icon-512.png?v=2.6'

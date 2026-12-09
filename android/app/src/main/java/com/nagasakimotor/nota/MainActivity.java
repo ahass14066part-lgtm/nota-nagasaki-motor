@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -36,6 +37,8 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -269,7 +272,8 @@ public class MainActivity extends Activity {
                     : Uri.decode(payload).getBytes("UTF-8");
 
             String ext = "bin";
-            if (header.contains("image/png")) ext = "png";
+            if (header.contains("image/jpeg") || header.contains("image/jpg")) ext = "jpg";
+            else if (header.contains("image/png")) ext = "png";
             else if (header.contains("text/csv")) ext = "csv";
             else if (header.contains("application/json")) ext = "json";
 
@@ -289,6 +293,15 @@ public class MainActivity extends Activity {
             }
         } catch (Exception e) {
             Toast.makeText(this, "Gagal menyimpan file: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean isPackageInstalled(String pkg) {
+        try {
+            getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -474,6 +487,92 @@ public class MainActivity extends Activity {
                     Toast.makeText(MainActivity.this, "Gagal cetak sistem: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 }
             });
+        }
+
+        @JavascriptInterface
+        public String shareImageToWhatsApp(String base64Jpg, String fileName, String captionText) {
+            JSONObject res = new JSONObject();
+            try {
+                if (base64Jpg == null || base64Jpg.trim().isEmpty()) {
+                    throw new Exception("Data gambar nota kosong.");
+                }
+                String payload = base64Jpg;
+                int comma = payload.indexOf(',');
+                if (comma >= 0) {
+                    payload = payload.substring(comma + 1);
+                }
+                byte[] imgBytes = Base64.decode(payload, Base64.DEFAULT);
+
+                File dir = new File(getCacheDir(), "shared_receipts");
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                File[] oldFiles = dir.listFiles();
+                if (oldFiles != null) {
+                    for (File f : oldFiles) {
+                        try {
+                            f.delete();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+
+                String safeName = (fileName != null && !fileName.trim().isEmpty())
+                        ? fileName.replaceAll("[^a-zA-Z0-9._-]", "_")
+                        : ("Nota-" + System.currentTimeMillis() + ".jpg");
+                if (!safeName.toLowerCase().endsWith(".jpg") && !safeName.toLowerCase().endsWith(".jpeg")) {
+                    safeName += ".jpg";
+                }
+
+                File outFile = new File(dir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    fos.write(imgBytes);
+                    fos.flush();
+                }
+
+                Uri contentUri = Uri.parse("content://" + getPackageName() + ".fileprovider/" + Uri.encode(safeName));
+                boolean hasWa = isPackageInstalled("com.whatsapp");
+                boolean hasWaBiz = isPackageInstalled("com.whatsapp.w4b");
+
+                mainHandler.post(() -> {
+                    Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                    sendIntent.setType("image/jpeg");
+                    sendIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                    if (captionText != null && !captionText.trim().isEmpty()) {
+                        sendIntent.putExtra(Intent.EXTRA_TEXT, captionText);
+                    }
+                    sendIntent.setClipData(ClipData.newRawUri("Nota JPG", contentUri));
+                    sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+                    try {
+                        if (hasWa && !hasWaBiz) {
+                            sendIntent.setPackage("com.whatsapp");
+                            startActivity(sendIntent);
+                        } else if (!hasWa && hasWaBiz) {
+                            sendIntent.setPackage("com.whatsapp.w4b");
+                            startActivity(sendIntent);
+                        } else {
+                            startActivity(Intent.createChooser(sendIntent, "Kirim Nota JPG ke WhatsApp"));
+                        }
+                    } catch (Exception ex) {
+                        try {
+                            sendIntent.setPackage(null);
+                            startActivity(Intent.createChooser(sendIntent, "Kirim Nota JPG"));
+                        } catch (Exception ex2) {
+                            Toast.makeText(MainActivity.this, "Tidak ada aplikasi untuk berbagi gambar", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+
+                res.put("ok", true);
+            } catch (Exception e) {
+                try {
+                    res.put("ok", false);
+                    res.put("error", e.getMessage());
+                } catch (Exception ignored) {
+                }
+            }
+            return res.toString();
         }
     }
 }

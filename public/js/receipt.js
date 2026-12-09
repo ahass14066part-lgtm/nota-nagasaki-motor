@@ -239,244 +239,330 @@ window.ReceiptTools = (function () {
     return lines;
   }
 
+  async function buildReceiptCanvas(tx, settings) {
+    const items = tx.items || [];
+    const width = 720;
+    const pad = 42;
+    const innerW = width - pad * 2;
+
+    const [logoImg, sigImg] = await Promise.all([
+      loadImage(getLogoDataUrl(settings)),
+      loadImage(settings.signature_data || '')
+    ]);
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.font = 'bold 20px sans-serif';
+
+    let itemLines = 0;
+    items.forEach((it) => {
+      const wrapped = wrapCanvasText(ctx, it.product_name, innerW - 210);
+      itemLines += wrapped.length * 26 + 34;
+    });
+
+    const discountTotal = Number(tx.discount_total || 0);
+    const sisa = Math.max(0, Number(tx.grand_total || 0) - Number(tx.paid_amount || 0));
+    const logoSpace = logoImg ? 130 : 0;
+    const sigSpace = sigImg ? 110 : 0;
+    const extraRowsSpace = (discountTotal > 0 ? 34 : 0) + (sisa > 0 ? 34 : 0);
+    const height =
+      540 +
+      logoSpace +
+      itemLines +
+      extraRowsSpace +
+      (settings.footer1 ? 40 : 0) +
+      (settings.footer2 ? 32 : 0) +
+      (tx.notes ? 36 : 0) +
+      sigSpace;
+    canvas.width = width;
+    canvas.height = height;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+
+    let y = 36;
+
+    if (logoImg) {
+      const maxLogo = 112;
+      const ratio = Math.min(maxLogo / (logoImg.width || 112), maxLogo / (logoImg.height || 112));
+      const dw = Math.round((logoImg.width || 112) * ratio);
+      const dh = Math.round((logoImg.height || 112) * ratio);
+      ctx.drawImage(logoImg, (width - dw) / 2, y, dw, dh);
+      y += dh + 26;
+    } else {
+      y += 8;
+    }
+
+    ctx.fillStyle = '#111827';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(settings.name || 'Nagasaki Motor', width / 2, y);
+    y += 30;
+
+    ctx.fillStyle = '#4b5563';
+    ctx.font = '18px sans-serif';
+    if (settings.address) {
+      ctx.fillText(settings.address, width / 2, y);
+      y += 24;
+    }
+    if (settings.phone) {
+      ctx.fillText(settings.phone, width / 2, y);
+      y += 24;
+    }
+
+    y += 22;
+    const st = statusLabel(tx.status);
+    const metaRows = [
+      ['Waktu Transaksi', formatDateTime(tx.tx_date), '#111827'],
+      ['Metode Pembayaran', tx.payment_method_name || '-', '#111827'],
+      ['No. Transaksi', `${tx.tx_number}  ${st.text}`, st.color],
+      ['Tgl Pembayaran', tx.paid_date ? formatDateTime(tx.paid_date) : '-', '#111827'],
+      ['Kepada', tx.customer_name || 'Umum', '#111827'],
+      ['Kasir', tx.cashier_name || settings.operator_name || '-', '#111827']
+    ];
+
+    for (const [lbl, val, col] of metaRows) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6b7280';
+      ctx.font = '18px sans-serif';
+      ctx.fillText(lbl, pad, y);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = col;
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText(val, width - pad, y);
+      y += 29;
+    }
+
+    y += 14;
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(width - pad, y);
+    ctx.stroke();
+    y += 26;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText('No', pad, y);
+    ctx.fillText('Produk', pad + 44, y);
+    ctx.textAlign = 'right';
+    ctx.fillText('Sub Total', width - pad, y);
+    y += 14;
+
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(width - pad, y);
+    ctx.stroke();
+    y += 28;
+
+    items.forEach((it, idx) => {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6b7280';
+      ctx.font = '19px sans-serif';
+      ctx.fillText(String(idx + 1), pad, y);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 19px sans-serif';
+      const lines = wrapCanvasText(ctx, it.product_name, innerW - 210);
+      lines.forEach((ln, lIdx) => {
+        ctx.fillText(ln, pad + 44, y + lIdx * 24);
+      });
+
+      ctx.textAlign = 'right';
+      ctx.font = '600 19px sans-serif';
+      ctx.fillText(formatRp(it.subtotal), width - pad, y);
+
+      y += lines.length * 24;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6b7280';
+      ctx.font = '17px sans-serif';
+      const discTag = Number(it.discount_pct || 0) > 0 ? ` (-${it.discount_pct}%)` : '';
+      ctx.fillText(`${it.qty} ${it.unit_name || 'Pcs'} x ${formatRp(it.sell_price)}${discTag}`, pad + 44, y);
+      y += 30;
+    });
+
+    y += 6;
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(width - pad, y);
+    ctx.stroke();
+    y += 30;
+
+    const totalQty = items.reduce((s, it) => s + Number(it.qty || 0), 0);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '19px sans-serif';
+    ctx.fillText('Subtotal Produk', pad, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText(formatRp(tx.subtotal), width - pad, y);
+    y += 34;
+
+    if (discountTotal > 0) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6b7280';
+      ctx.font = '19px sans-serif';
+      ctx.fillText('Total Diskon', pad, y);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText(`-${formatRp(discountTotal)}`, width - pad, y);
+      y += 34;
+    }
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(`${totalQty} Qty, ${items.length} Item`, pad, y);
+    ctx.textAlign = 'right';
+    ctx.fillText(formatRp(tx.grand_total), width - pad, y);
+    y += 32;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '19px sans-serif';
+    ctx.fillText('Dibayar', pad, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText(formatRp(tx.paid_amount), width - pad, y);
+    y += sisa > 0 ? 32 : 42;
+
+    if (sisa > 0) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText('Sisa Tagihan', pad, y);
+      ctx.textAlign = 'right';
+      ctx.fillText(formatRp(sisa), width - pad, y);
+      y += 42;
+    }
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#374151';
+    ctx.font = '18px sans-serif';
+    if (tx.notes) {
+      ctx.fillText(`Ket: ${tx.notes}`, width / 2, y);
+      y += 28;
+    }
+    if (settings.footer1) {
+      ctx.fillText(settings.footer1, width / 2, y);
+      y += 26;
+    }
+    if (settings.footer2) {
+      ctx.fillText(settings.footer2, width / 2, y);
+      y += 26;
+    }
+
+    if (sigImg) {
+      y += 10;
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#6b7280';
+      ctx.font = '16px sans-serif';
+      ctx.fillText('Hormat Kami,', width - pad, y);
+      y += 8;
+      const maxSigW = 200;
+      const maxSigH = 72;
+      const ratio = Math.min(maxSigW / (sigImg.width || 200), maxSigH / (sigImg.height || 72));
+      const sw = Math.round((sigImg.width || 200) * ratio);
+      const sh = Math.round((sigImg.height || 72) * ratio);
+      ctx.drawImage(sigImg, width - pad - sw, y, sw, sh);
+    }
+
+    return canvas;
+  }
+
+  function canvasToBlob(canvas, mime, quality) {
+    return new Promise((resolve) => {
+      if (canvas.toBlob) {
+        canvas.toBlob((blob) => resolve(blob), mime, quality);
+      } else {
+        resolve(null);
+      }
+    });
+  }
+
   async function downloadReceiptPng(tx, settings) {
     try {
-      const items = tx.items || [];
-      const width = 720;
-      const pad = 42;
-      const innerW = width - pad * 2;
-
-      const [logoImg, sigImg] = await Promise.all([
-        loadImage(getLogoDataUrl(settings)),
-        loadImage(settings.signature_data || '')
-      ]);
-
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      ctx.font = 'bold 20px sans-serif';
-
-      let itemLines = 0;
-      items.forEach((it) => {
-        const wrapped = wrapCanvasText(ctx, it.product_name, innerW - 210);
-        itemLines += wrapped.length * 26 + 34;
-      });
-
-      const logoSpace = logoImg ? 130 : 0;
-      const sigSpace = sigImg ? 110 : 0;
-      const height =
-        540 +
-        logoSpace +
-        itemLines +
-        (settings.footer1 ? 40 : 0) +
-        (settings.footer2 ? 32 : 0) +
-        (tx.notes ? 36 : 0) +
-        sigSpace;
-      canvas.width = width;
-      canvas.height = height;
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, height);
-
-      let y = 36;
-
-      if (logoImg) {
-        const maxLogo = 112;
-        const ratio = Math.min(maxLogo / (logoImg.width || 112), maxLogo / (logoImg.height || 112));
-        const dw = Math.round((logoImg.width || 112) * ratio);
-        const dh = Math.round((logoImg.height || 112) * ratio);
-        ctx.drawImage(logoImg, (width - dw) / 2, y, dw, dh);
-        y += dh + 26;
-      } else {
-        y += 8;
-      }
-
-      ctx.fillStyle = '#111827';
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 30px sans-serif';
-      ctx.fillText(settings.name || 'Nagasaki Motor', width / 2, y);
-      y += 30;
-
-      ctx.fillStyle = '#4b5563';
-      ctx.font = '18px sans-serif';
-      if (settings.address) {
-        ctx.fillText(settings.address, width / 2, y);
-        y += 24;
-      }
-      if (settings.phone) {
-        ctx.fillText(settings.phone, width / 2, y);
-        y += 24;
-      }
-
-      y += 22;
-      const st = statusLabel(tx.status);
-      const metaRows = [
-        ['Waktu Transaksi', formatDateTime(tx.tx_date), '#111827'],
-        ['Metode Pembayaran', tx.payment_method_name || '-', '#111827'],
-        ['No. Transaksi', `${tx.tx_number}  ${st.text}`, st.color],
-        ['Tgl Pembayaran', tx.paid_date ? formatDateTime(tx.paid_date) : '-', '#111827'],
-        ['Kepada', tx.customer_name || 'Umum', '#111827'],
-        ['Kasir', tx.cashier_name || settings.operator_name || '-', '#111827']
-      ];
-
-      for (const [lbl, val, col] of metaRows) {
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#6b7280';
-        ctx.font = '18px sans-serif';
-        ctx.fillText(lbl, pad, y);
-
-        ctx.textAlign = 'right';
-        ctx.fillStyle = col;
-        ctx.font = 'bold 18px sans-serif';
-        ctx.fillText(val, width - pad, y);
-        y += 29;
-      }
-
-      y += 14;
-      ctx.strokeStyle = '#e5e7eb';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(pad, y);
-      ctx.lineTo(width - pad, y);
-      ctx.stroke();
-      y += 26;
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#111827';
-      ctx.font = 'bold 19px sans-serif';
-      ctx.fillText('No', pad, y);
-      ctx.fillText('Produk', pad + 44, y);
-      ctx.textAlign = 'right';
-      ctx.fillText('Sub Total', width - pad, y);
-      y += 14;
-
-      ctx.beginPath();
-      ctx.moveTo(pad, y);
-      ctx.lineTo(width - pad, y);
-      ctx.stroke();
-      y += 28;
-
-      items.forEach((it, idx) => {
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#6b7280';
-        ctx.font = '19px sans-serif';
-        ctx.fillText(String(idx + 1), pad, y);
-
-        ctx.fillStyle = '#111827';
-        ctx.font = 'bold 19px sans-serif';
-        const lines = wrapCanvasText(ctx, it.product_name, innerW - 210);
-        lines.forEach((ln, lIdx) => {
-          ctx.fillText(ln, pad + 44, y + lIdx * 24);
-        });
-
-        ctx.textAlign = 'right';
-        ctx.font = '600 19px sans-serif';
-        ctx.fillText(formatRp(it.subtotal), width - pad, y);
-
-        y += lines.length * 24;
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#6b7280';
-        ctx.font = '17px sans-serif';
-        ctx.fillText(`${it.qty} ${it.unit_name || 'Pcs'} x ${formatRp(it.sell_price)}`, pad + 44, y);
-        y += 30;
-      });
-
-      y += 6;
-      ctx.beginPath();
-      ctx.moveTo(pad, y);
-      ctx.lineTo(width - pad, y);
-      ctx.stroke();
-      y += 30;
-
-      const totalQty = items.reduce((s, it) => s + Number(it.qty || 0), 0);
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#6b7280';
-      ctx.font = '19px sans-serif';
-      ctx.fillText('Subtotal Produk', pad, y);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#111827';
-      ctx.font = 'bold 19px sans-serif';
-      ctx.fillText(formatRp(tx.subtotal), width - pad, y);
-      y += 34;
-
-      ctx.textAlign = 'left';
-      ctx.font = 'bold 24px sans-serif';
-      ctx.fillText(`${totalQty} Qty, ${items.length} Item`, pad, y);
-      ctx.textAlign = 'right';
-      ctx.fillText(formatRp(tx.grand_total), width - pad, y);
-      y += 32;
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#6b7280';
-      ctx.font = '19px sans-serif';
-      ctx.fillText('Dibayar', pad, y);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#111827';
-      ctx.font = 'bold 19px sans-serif';
-      ctx.fillText(formatRp(tx.paid_amount), width - pad, y);
-      y += 42;
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#374151';
-      ctx.font = '18px sans-serif';
-      if (tx.notes) {
-        ctx.fillText(`Ket: ${tx.notes}`, width / 2, y);
-        y += 28;
-      }
-      if (settings.footer1) {
-        ctx.fillText(settings.footer1, width / 2, y);
-        y += 26;
-      }
-      if (settings.footer2) {
-        ctx.fillText(settings.footer2, width / 2, y);
-        y += 26;
-      }
-
-      if (sigImg) {
-        y += 10;
-        ctx.textAlign = 'right';
-        ctx.fillStyle = '#6b7280';
-        ctx.font = '16px sans-serif';
-        ctx.fillText('Hormat Kami,', width - pad, y);
-        y += 8;
-        const maxSigW = 200;
-        const maxSigH = 72;
-        const ratio = Math.min(maxSigW / (sigImg.width || 200), maxSigH / (sigImg.height || 72));
-        const sw = Math.round((sigImg.width || 200) * ratio);
-        const sh = Math.round((sigImg.height || 72) * ratio);
-        ctx.drawImage(sigImg, width - pad - sw, y, sw, sh);
-      }
-
+      const canvas = await buildReceiptCanvas(tx, settings);
+      const safeNum = String(tx.tx_number || 'Nota').replace(/[^a-zA-Z0-9_-]/g, '_');
       const link = document.createElement('a');
-      link.download = `Nota-${tx.tx_number.replace(/[^a-zA-Z0-9_-]/g, '_')}.png`;
-      link.href = canvas.toDataURL('image/png');
+      link.download = `Nota-${safeNum}.jpg`;
+      link.href = canvas.toDataURL('image/jpeg', 0.92);
       link.click();
-      showToast('Gambar nota berhasil diunduh', 'success');
+      showToast('Gambar nota JPG berhasil diunduh', 'success');
     } catch (err) {
       showToast('Gagal membuat gambar nota: ' + err.message, 'error');
     }
   }
 
-  function shareWhatsApp(tx, settings) {
-    const items = tx.items || [];
-    const lines = [
-      `*${settings.name || 'Nagasaki Motor'}*`,
-      settings.address || '',
-      `Telp: ${settings.phone || '-'}`,
-      '------------------------',
-      `No. Nota: *${tx.tx_number}* (${tx.status})`,
-      `Tanggal: ${formatDateTime(tx.tx_date)}`,
-      `Kepada: ${tx.customer_name || 'Umum'}`,
-      `Pembayaran: ${tx.payment_method_name}`,
-      '------------------------',
-      ...items.map((it, i) => `${i + 1}. ${it.product_name}\n   ${it.qty} ${it.unit_name} x ${formatRp(it.sell_price)} = *${formatRp(it.subtotal)}*`),
-      '------------------------',
-      `Total: *${formatRp(tx.grand_total)}*`,
-      `Dibayar: ${formatRp(tx.paid_amount)}`,
-      settings.footer1 ? `\n${settings.footer1}` : ''
-    ].filter(Boolean);
+  async function shareWhatsApp(tx, settings) {
+    try {
+      const canvas = await buildReceiptCanvas(tx, settings);
+      const safeNum = String(tx.tx_number || 'Nota').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const fileName = `Nota-${safeNum}.jpg`;
+      const jpgDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      const caption = `Nota ${tx.tx_number || ''} - ${settings.name || 'Nagasaki Motor'} (${formatRp(tx.grand_total)})`;
 
-    const text = encodeURIComponent(lines.join('\n'));
-    window.open(`https://wa.me/?text=${text}`, '_blank');
+      if (window.AndroidPrinter && typeof window.AndroidPrinter.shareImageToWhatsApp === 'function') {
+        const rawRes = window.AndroidPrinter.shareImageToWhatsApp(jpgDataUrl, fileName, caption);
+        const res = JSON.parse(rawRes || '{}');
+        if (res.ok) {
+          showToast('Membuka WhatsApp dengan nota JPG...', 'success');
+          return;
+        }
+        throw new Error(res.error || 'Gagal membagikan nota JPG ke WhatsApp');
+      }
+
+      const jpgBlob = await canvasToBlob(canvas, 'image/jpeg', 0.92);
+      if (jpgBlob && navigator.share && navigator.canShare) {
+        const jpgFile = new File([jpgBlob], fileName, { type: 'image/jpeg' });
+        if (navigator.canShare({ files: [jpgFile] })) {
+          await navigator.share({
+            files: [jpgFile],
+            title: fileName,
+            text: caption
+          });
+          showToast('Silakan pilih WhatsApp untuk mengirim nota JPG', 'success');
+          return;
+        }
+      }
+
+      // Desktop / fallback browser: download JPG & try copying PNG to clipboard for instant Ctrl+V in WhatsApp Web
+      let copied = false;
+      if (navigator.clipboard && window.ClipboardItem) {
+        try {
+          const pngBlob = await canvasToBlob(canvas, 'image/png', 1);
+          if (pngBlob) {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+            copied = true;
+          }
+        } catch (e) {}
+      }
+
+      const link = document.createElement('a');
+      link.download = fileName;
+      link.href = jpgDataUrl;
+      link.click();
+
+      if (window.AndroidPrinter) {
+        showToast('Nota JPG disimpan ke Downloads. Update APK terbaru untuk kirim langsung ke WhatsApp.', 'success');
+      } else {
+        showToast(
+          copied
+            ? 'Nota JPG diunduh & disalin. Tekan Ctrl+V di WhatsApp Web untuk kirim!'
+            : 'Nota JPG diunduh. Lampirkan file tersebut di WhatsApp.',
+          'success'
+        );
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      showToast('Gagal kirim nota JPG: ' + err.message, 'error');
+    }
   }
 
   function imageToEscPosRaster(img, maxW = 160) {
