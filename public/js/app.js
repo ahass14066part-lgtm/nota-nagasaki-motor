@@ -73,7 +73,9 @@
     calendar: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
     arrowRight: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>',
     bluetooth: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>',
-    catShape: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 17 10 7 10 12 2"/><rect x="3" y="14" width="7" height="7"/><circle cx="17.5" cy="17.5" r="3.5"/></svg>'
+    catShape: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 17 10 7 10 12 2"/><rect x="3" y="14" width="7" height="7"/><circle cx="17.5" cy="17.5" r="3.5"/></svg>',
+    tag: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
+    creditCard: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>'
   };
 
   const state = {
@@ -105,7 +107,8 @@
       status: 'LUNAS',
       paid_amount: '',
       notes: '',
-      tx_date: nowLocalInput()
+      tx_date: nowLocalInput(),
+      globalDiscount: { type: 'percent', value: 0 }
     },
 
     txFilterStatus: 'LUNAS',
@@ -578,22 +581,245 @@
   }
 
   function calcCartTotals() {
-    let subtotal = 0;
-    let discountTotal = 0;
+    let grossSubtotal = 0;
+    let itemDiscountTotal = 0;
+    let netSubtotal = 0;
+    let totalModal = 0;
     let totalQty = 0;
+
     for (const item of state.cart) {
-      const gross = item.sell_price * item.qty;
-      const disc = Math.round((gross * (item.discount_pct || 0)) / 100);
-      subtotal += gross;
-      discountTotal += disc;
-      totalQty += item.qty;
+      const qty = Number(item.qty || 0);
+      const gross = Number(item.sell_price || 0) * qty;
+      const disc = Math.round((gross * Number(item.discount_pct || 0)) / 100);
+      const net = Math.max(0, gross - disc);
+      grossSubtotal += gross;
+      itemDiscountTotal += disc;
+      netSubtotal += net;
+      totalModal += Number(item.buy_price || 0) * qty;
+      totalQty += qty;
     }
+
+    const gd = state.checkoutForm.globalDiscount || { type: 'percent', value: 0 };
+    const gdVal = Math.max(0, Number(gd.value || 0));
+    let globalDiscountAmount = 0;
+    if (gdVal > 0 && netSubtotal > 0) {
+      if (gd.type === 'percent') {
+        const pct = Math.min(100, gdVal);
+        globalDiscountAmount = Math.round((netSubtotal * pct) / 100);
+      } else {
+        globalDiscountAmount = Math.min(netSubtotal, Math.round(gdVal));
+      }
+    }
+
+    const grandTotal = Math.max(0, netSubtotal - globalDiscountAmount);
+    const totalLaba = grandTotal - totalModal;
+
     return {
-      subtotal,
-      discountTotal,
-      grandTotal: Math.max(0, subtotal - discountTotal),
+      subtotal: grossSubtotal,
+      grossSubtotal,
+      itemDiscountTotal,
+      netSubtotal,
+      globalDiscountAmount,
+      discountTotal: itemDiscountTotal + globalDiscountAmount,
+      grandTotal,
+      totalModal,
+      totalLaba,
       totalQty
     };
+  }
+
+  function formatQtyDisplay(q) {
+    const num = Number(q || 0);
+    return Number.isInteger(num) ? num.toFixed(1) : String(num);
+  }
+
+  function renderCheckoutSummary() {
+    const totals = calcCartTotals();
+    const cf = state.checkoutForm;
+    const gd = cf.globalDiscount || { type: 'percent', value: 0 };
+    const selectedCust = state.customers.find((c) => String(c.id) === String(cf.customer_id));
+
+    let gdDisplay = 'Tambahkan';
+    let gdActive = false;
+    if (totals.globalDiscountAmount > 0) {
+      gdActive = true;
+      gdDisplay =
+        gd.type === 'percent'
+          ? `-${formatRp(totals.globalDiscountAmount)} (-${gd.value}%)`
+          : `-${formatRp(totals.globalDiscountAmount)}`;
+    }
+
+    const customTimeLabel = cf.tx_date
+      ? formatDateTime(`${cf.tx_date}:00`.slice(0, 19), true)
+      : 'Untuk custom waktu transaksi';
+
+    return `
+      <header class="top-header">
+        <div class="top-header-row">
+          <div class="top-header-left">
+            <button class="icon-btn" data-action="back" title="Kembali">${ICONS.back}</button>
+            <div class="top-header-title">Ringkasan</div>
+          </div>
+          <div class="top-header-actions">
+            <button class="header-pill-btn" data-action="goto-pos-add">
+              ${ICONS.cart}
+              <span>Tambah Item</span>
+            </button>
+            ${themeIconBtn(false)}
+          </div>
+        </div>
+      </header>
+
+      <div class="page-container" style="max-width:740px;padding-bottom:96px;">
+        <div class="section-row" style="margin-bottom:10px;">
+          <span style="font-weight:800;font-size:14px;">Total qty : ${formatQtyDisplay(totals.totalQty)}</span>
+          <span style="font-size:12px;color:var(--text-muted);font-style:italic;">*Klik produk untuk mengubah</span>
+        </div>
+
+        ${
+          state.cart.length === 0
+            ? `<div class="card empty-state" style="margin-bottom:14px;">
+                <div class="empty-icon-circle">${ICONS.cart}</div>
+                <div class="empty-title">Keranjang Masih Kosong</div>
+                <div class="empty-sub">Tap tombol "Tambah Item" untuk memilih produk</div>
+                <button class="btn-primary" style="margin-top:14px;max-width:220px;" data-action="goto-pos-add">Tambah Item</button>
+              </div>`
+            : `<div class="stack-list" style="margin-bottom:14px;">
+                ${state.cart
+                  .map((it, idx) => {
+                    const qty = Number(it.qty || 1);
+                    const unitSell = Number(it.sell_price || 0);
+                    const unitBuy = Number(it.buy_price || 0);
+                    const discPct = Number(it.discount_pct || 0);
+                    const gross = unitSell * qty;
+                    const discAmt = Math.round((gross * discPct) / 100);
+                    const netLine = Math.max(0, gross - discAmt);
+                    const modalLine = unitBuy * qty;
+                    const labaLine = netLine - modalLine;
+
+                    return `
+                      <div class="card" style="padding:14px;cursor:pointer;" data-edit-cart-item="${idx}">
+                        <div style="display:flex;align-items:flex-start;gap:12px;">
+                          <div class="product-thumb">${ICONS.box}</div>
+                          <div style="flex:1;min-width:0;">
+                            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                              <div style="font-weight:800;font-size:14px;line-height:1.35;">${escapeHtml(it.product_name)}</div>
+                              <div style="font-weight:800;font-size:15px;white-space:nowrap;">${formatRpSpaced(netLine)}</div>
+                            </div>
+                            <div style="font-size:13px;color:var(--text-secondary);margin-top:5px;">
+                              ${formatQtyDisplay(qty)} ${escapeHtml(it.unit_name || 'Pcs')} x
+                              ${
+                                discAmt > 0
+                                  ? `<span class="price-strike">${formatRpSpaced(unitSell)}</span>`
+                                  : `<span>${formatRpSpaced(unitSell)}</span>`
+                              }
+                            </div>
+                            ${
+                              discAmt > 0
+                                ? `<div style="font-size:13px;color:var(--red);font-weight:600;margin-top:2px;">Diskon: ${formatRpSpaced(
+                                    discAmt
+                                  )} (-${discPct}%)</div>`
+                                : ''
+                            }
+                            <div style="font-size:12px;margin-top:4px;">
+                              <span style="color:var(--text-secondary);">Modal: ${formatRp(modalLine)}</span>
+                              <span style="margin:0 6px;color:var(--text-muted);">•</span>
+                              <span style="color:var(--green);font-weight:700;">Laba: ${formatRp(labaLine)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>`;
+                  })
+                  .join('')}
+              </div>`
+        }
+
+        <div class="card" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:15px;margin-bottom:12px;">
+            <span style="color:var(--text-secondary);">Sub Total</span>
+            <span style="font-weight:800;">${formatRpSpaced(totals.netSubtotal)}</span>
+          </div>
+
+          <button style="display:flex;justify-content:space-between;align-items:center;width:100%;padding:4px 0;font-size:14px;" data-action="open-global-discount">
+            <span style="display:flex;align-items:center;gap:8px;color:var(--green);font-weight:700;">
+              <span style="display:flex;">${ICONS.tag}</span>
+              <span>Diskon Global</span>
+            </span>
+            <span style="display:flex;align-items:center;gap:4px;color:${gdActive ? 'var(--red)' : 'var(--text-secondary)'};font-weight:${
+      gdActive ? '700' : '500'
+    };">
+              <span>${escapeHtml(gdDisplay)}</span>
+              ${ICONS.chevronRight}
+            </span>
+          </button>
+
+          <div class="grand-total-banner">
+            <span>Grand Total</span>
+            <span>${formatRpSpaced(totals.grandTotal)}</span>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px;">
+            <span style="color:var(--text-secondary);">Total Modal</span>
+            <span style="font-weight:700;">${formatRpSpaced(totals.totalModal)}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:14px;">
+            <span style="color:var(--text-secondary);">Total Laba</span>
+            <span style="font-weight:800;color:${totals.totalLaba >= 0 ? 'var(--green)' : 'var(--red)'};">${formatRpSpaced(
+      totals.totalLaba
+    )}</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <button class="summary-option-row" data-action="open-customer-picker">
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+              <div class="summary-option-icon">${ICONS.users}</div>
+              <div style="min-width:0;">
+                <div style="font-size:12px;color:var(--text-secondary);">Customer</div>
+                <div style="font-size:14px;font-weight:${selectedCust ? '700' : '500'};color:${
+      selectedCust ? 'var(--text-primary)' : 'var(--text-muted)'
+    };">${selectedCust ? escapeHtml(selectedCust.name) : 'Pilih Customer'}</div>
+              </div>
+            </div>
+            <span style="color:var(--text-muted);">${ICONS.chevronRight}</span>
+          </button>
+
+          <button class="summary-option-row" data-action="open-tx-time-modal">
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+              <div class="summary-option-icon">${ICONS.calendar}</div>
+              <div style="min-width:0;">
+                <div style="font-size:12px;color:var(--text-secondary);">Waktu Transaksi</div>
+                <div style="font-size:14px;font-weight:500;color:var(--text-secondary);">${escapeHtml(customTimeLabel)}</div>
+              </div>
+            </div>
+            <span style="color:var(--text-muted);">${ICONS.chevronRight}</span>
+          </button>
+
+          <div style="padding-top:12px;">
+            <label class="form-label">Keterangan</label>
+            <textarea class="form-control" id="summary-notes-input" rows="3" placeholder="Tambahkan catatan...">${escapeHtml(
+              cf.notes || ''
+            )}</textarea>
+          </div>
+        </div>
+
+        ${
+          state.cart.length > 0
+            ? `<button class="btn-clear-cart" data-action="confirm-clear-cart">
+                ${ICONS.trash}
+                <span>Kosongkan Keranjang</span>
+              </button>`
+            : ''
+        }
+      </div>
+
+      <div class="summary-bottom-bar">
+        <div class="summary-bottom-inner">
+          <button class="btn-secondary" style="border-radius:12px;font-weight:700;" data-action="summary-pay-later">Bayar Nanti</button>
+          <button class="btn-primary" style="border-radius:12px;" data-action="summary-pay-now">${ICONS.creditCard}<span>Bayar</span></button>
+        </div>
+      </div>
+    `;
   }
 
   function renderCartContent(isModal = false) {
@@ -706,24 +932,31 @@
             </div>
 
             <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:6px;">
-              <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--text-secondary);margin-bottom:4px;">
-                <span>Subtotal (${totals.totalQty} Qty)</span>
-                <span>${formatRp(totals.subtotal)}</span>
+              <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--text-secondary);margin-bottom:6px;">
+                <span>Sub Total (${totals.totalQty} Qty)</span>
+                <span>${formatRp(totals.netSubtotal)}</span>
               </div>
-              ${
-                totals.discountTotal > 0
-                  ? `<div style="display:flex;justify-content:space-between;font-size:13px;color:var(--red);margin-bottom:4px;">
-                      <span>Diskon</span>
-                      <span>-${formatRp(totals.discountTotal)}</span>
-                    </div>`
-                  : ''
-              }
-              <div style="display:flex;justify-content:space-between;font-size:18px;font-weight:800;margin-bottom:12px;">
+              <button style="display:flex;justify-content:space-between;width:100%;font-size:13px;margin-bottom:6px;color:var(--green);font-weight:700;" data-action="open-global-discount">
+                <span style="display:flex;align-items:center;gap:6px;">${ICONS.tag} Diskon Global</span>
+                <span>${totals.globalDiscountAmount > 0 ? '-' + formatRp(totals.globalDiscountAmount) : 'Tambahkan >'}</span>
+              </button>
+              <div style="display:flex;justify-content:space-between;font-size:18px;font-weight:800;margin-bottom:4px;">
                 <span>Grand Total</span>
                 <span style="color:var(--brand);">${formatRp(totals.grandTotal)}</span>
               </div>
-              <button class="btn-primary" data-action="submit-checkout">
-                ${state.editingTxId ? 'Simpan Perubahan Nota' : 'Simpan & Buat Nota'}
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);margin-bottom:12px;">
+                <span>Modal: ${formatRp(totals.totalModal)}</span>
+                <span style="color:var(--green);font-weight:700;">Laba: ${formatRp(totals.totalLaba)}</span>
+              </div>
+              <button class="btn-secondary" style="width:100%;margin-bottom:8px;" data-nav="checkout_summary">Buka Halaman Ringkasan</button>
+              <div class="grid-2">
+                <button class="btn-secondary" style="border-radius:12px;" data-action="summary-pay-later">Bayar Nanti</button>
+                <button class="btn-primary" style="border-radius:12px;" data-action="submit-checkout">
+                  ${state.editingTxId ? 'Simpan' : `${ICONS.creditCard}<span>Bayar</span>`}
+                </button>
+              </div>
+              <button class="btn-clear-cart" style="margin-top:10px;padding:9px 12px;font-size:13px;" data-action="confirm-clear-cart">
+                ${ICONS.trash}<span>Kosongkan Keranjang</span>
               </button>
               ${
                 state.editingTxId
@@ -780,8 +1013,10 @@
                   : filtered
                       .map((p) => {
                         const outOfStock = p.stock <= 0 && !state.settings.allow_zero_stock;
+                        const cartIdx = state.cart.findIndex((c) => String(c.product_id) === String(p.id));
+                        const inCart = cartIdx >= 0 ? state.cart[cartIdx] : null;
                         return `
-                        <div class="item-card">
+                        <div class="item-card ${inCart ? 'in-cart' : ''}">
                           <div class="item-card-left">
                             <div class="product-thumb">${ICONS.box}</div>
                             <div style="min-width:0;">
@@ -798,7 +1033,13 @@
                             </div>
                           </div>
                           ${
-                            outOfStock
+                            inCart
+                              ? `<div class="qty-stepper">
+                                  <button type="button" class="qty-stepper-btn" data-pos-dec="${cartIdx}">−</button>
+                                  <button type="button" class="qty-stepper-val" data-edit-cart-pos="${cartIdx}">${inCart.qty}</button>
+                                  <button type="button" class="qty-stepper-btn" data-pos-inc="${cartIdx}">+</button>
+                                </div>`
+                              : outOfStock
                               ? `<button class="btn-stok-habis" disabled>Stok Habis</button>`
                               : `<button class="btn-tambah" data-add-cart="${p.id}">Tambah</button>`
                           }
@@ -823,12 +1064,21 @@
 
       <div class="pos-mobile-bottom-bar">
         <button class="pos-custom-add-btn" data-action="open-custom-item" title="Tambah Item Manual / Jasa">${ICONS.plus}</button>
+        ${
+          state.cart.length > 0
+            ? `<button class="pos-clear-btn" data-action="confirm-clear-cart" title="Kosongkan Keranjang">${ICONS.trash}</button>`
+            : ''
+        }
         <button class="pos-cart-trigger ${state.cart.length > 0 ? 'has-items' : ''}" data-action="open-cart-modal">
           <span style="display:flex;align-items:center;gap:8px;">
             ${ICONS.cart}
-            <span>${state.cart.length === 0 ? 'Keranjang Kosong' : `${totals.totalQty} Item di Keranjang`}</span>
+            <span>${
+              state.cart.length === 0
+                ? 'Keranjang Kosong'
+                : `${state.cart.length} Item • ${formatRpSpaced(totals.grandTotal)}`
+            }</span>
           </span>
-          ${state.cart.length > 0 ? `<span>${formatRp(totals.grandTotal)} →</span>` : ''}
+          ${state.cart.length > 0 ? `<span>›</span>` : ''}
         </button>
       </div>
     `;
@@ -1899,6 +2149,9 @@
       case 'pos':
         html = renderPos();
         break;
+      case 'checkout_summary':
+        html = renderCheckoutSummary();
+        break;
       case 'transactions_menu':
         html = renderTransactionsMenu();
         break;
@@ -2157,16 +2410,329 @@
   }
 
   function openCartModal() {
-    openModal(`Keranjang Belanja`, renderCartContent(true));
-    bindCartEvents(true);
+    if (state.cart.length === 0) {
+      showToast('Keranjang masih kosong');
+      return;
+    }
+    navigate('checkout_summary');
   }
 
-  async function submitCheckout() {
+  function openClearCartModal() {
+    if (state.cart.length === 0) return;
+    openModal(
+      'Kosongkan Keranjang',
+      `
+      <div>
+        <p style="margin:0 0 16px;color:var(--text-secondary);font-size:14px;line-height:1.5;">
+          Hapus semua <strong>${state.cart.length} produk</strong> dari keranjang saat ini?
+        </p>
+        <div class="grid-2">
+          <button type="button" class="btn-secondary" style="border-radius:12px;" id="cc-cancel">Batal</button>
+          <button type="button" class="btn-primary" style="border-radius:12px;background:var(--red);" id="cc-confirm">Ya, Kosongkan</button>
+        </div>
+      </div>
+      `
+    );
+    document.getElementById('cc-cancel').onclick = closeModal;
+    document.getElementById('cc-confirm').onclick = () => {
+      state.cart = [];
+      state.editingTxId = null;
+      state.checkoutForm.globalDiscount = { type: 'percent', value: 0 };
+      state.checkoutForm.notes = '';
+      closeModal();
+      if (state.route === 'checkout_summary') {
+        navigate('pos', { push: false });
+      } else {
+        render();
+      }
+      showToast('Keranjang dikosongkan');
+    };
+  }
+
+  function openEditCartItemModal(idx) {
+    const item = state.cart[idx];
+    if (!item) return;
+    openModal(
+      'Ubah Item Keranjang',
+      `
+      <form id="edit-cart-item-form">
+        <div style="font-weight:800;font-size:15px;margin-bottom:12px;">${escapeHtml(item.product_name)}</div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Qty (${escapeHtml(item.unit_name || 'Pcs')})</label>
+            <input type="number" step="1" min="1" class="form-control" name="qty" value="${item.qty}" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Diskon Item (%)</label>
+            <input type="number" step="0.1" min="0" max="100" class="form-control" name="discount_pct" value="${item.discount_pct || 0}" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Harga Jual (Rp)</label>
+            <input type="number" min="0" class="form-control" name="sell_price" value="${item.sell_price}" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Harga Modal (Rp)</label>
+            <input type="number" min="0" class="form-control" name="buy_price" value="${item.buy_price || 0}" />
+          </div>
+        </div>
+        <button type="submit" class="btn-primary">Simpan Perubahan</button>
+        <button type="button" class="btn-danger-outline" style="width:100%;margin-top:10px;" id="btn-del-cart-item">${ICONS.trash} Hapus dari Keranjang</button>
+      </form>
+      `
+    );
+
+    document.getElementById('edit-cart-item-form').onsubmit = (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      item.qty = Math.max(1, Number(fd.get('qty') || 1));
+      item.sell_price = Math.max(0, Number(fd.get('sell_price') || 0));
+      item.buy_price = Math.max(0, Number(fd.get('buy_price') || 0));
+      item.discount_pct = Math.max(0, Math.min(100, Number(fd.get('discount_pct') || 0)));
+      closeModal();
+      render();
+    };
+
+    document.getElementById('btn-del-cart-item').onclick = () => {
+      state.cart.splice(idx, 1);
+      closeModal();
+      render();
+    };
+  }
+
+  function openGlobalDiscountModal() {
+    const cur = state.checkoutForm.globalDiscount || { type: 'percent', value: 0 };
+    let activeType = cur.type || 'percent';
+
+    openModal(
+      'Diskon Global',
+      `
+      <div>
+        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:14px;">Tambahkan diskon untuk seluruh transaksi</div>
+        <div class="disc-type-grid">
+          <button type="button" class="disc-type-btn ${activeType === 'percent' ? 'active' : ''}" id="gd-type-pct">
+            <span>%</span>
+            <span>Persentase (%)</span>
+          </button>
+          <button type="button" class="disc-type-btn ${activeType === 'amount' ? 'active' : ''}" id="gd-type-rp">
+            <span>💵</span>
+            <span>Rupiah (Rp)</span>
+          </button>
+        </div>
+        <div class="form-group">
+          <label class="form-label" id="gd-label">${activeType === 'percent' ? 'Nilai Diskon (%)' : 'Nilai Diskon (Rp)'}</label>
+          <input type="number" step="any" min="0" class="form-control" id="gd-input" value="${cur.value || ''}" placeholder="${
+            activeType === 'percent' ? 'Nilai Diskon (%)' : 'Nilai Diskon (Rp)'
+          }" />
+        </div>
+        <div class="grid-2" style="margin-top:16px;">
+          <button type="button" class="btn-secondary" style="border-radius:12px;" id="gd-clear">Hapus Diskon</button>
+          <button type="button" class="btn-primary" style="border-radius:12px;" id="gd-save">Simpan</button>
+        </div>
+      </div>
+      `
+    );
+
+    const pctBtn = document.getElementById('gd-type-pct');
+    const rpBtn = document.getElementById('gd-type-rp');
+    const lbl = document.getElementById('gd-label');
+    const inp = document.getElementById('gd-input');
+
+    const updateTypeUi = () => {
+      pctBtn.classList.toggle('active', activeType === 'percent');
+      rpBtn.classList.toggle('active', activeType === 'amount');
+      const txt = activeType === 'percent' ? 'Nilai Diskon (%)' : 'Nilai Diskon (Rp)';
+      lbl.textContent = txt;
+      inp.placeholder = txt;
+    };
+
+    pctBtn.onclick = () => {
+      activeType = 'percent';
+      updateTypeUi();
+      inp.focus();
+    };
+    rpBtn.onclick = () => {
+      activeType = 'amount';
+      updateTypeUi();
+      inp.focus();
+    };
+    document.getElementById('gd-clear').onclick = () => {
+      state.checkoutForm.globalDiscount = { type: 'percent', value: 0 };
+      closeModal();
+      render();
+      showToast('Diskon Global dihapus');
+    };
+    document.getElementById('gd-save').onclick = () => {
+      const val = Math.max(0, Number(inp.value || 0));
+      state.checkoutForm.globalDiscount = {
+        type: activeType,
+        value: activeType === 'percent' ? Math.min(100, val) : val
+      };
+      closeModal();
+      render();
+      showToast('Diskon Global diterapkan', 'success');
+    };
+  }
+
+  function openCustomerPickerModal() {
+    let query = '';
+    const renderCustList = () => {
+      const q = query.trim().toLowerCase();
+      const list = state.customers.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.phone || '').includes(q));
+      const box = document.getElementById('cust-picker-list');
+      if (!box) return;
+      box.innerHTML = `
+        <button class="menu-row" data-pick-cust="">
+          <div class="menu-row-left">
+            <div class="cust-avatar">U</div>
+            <div>
+              <div class="menu-row-title">Umum (Walk-in)</div>
+              <div class="menu-row-sub">Tanpa data pelanggan</div>
+            </div>
+          </div>
+          ${!state.checkoutForm.customer_id ? '<span class="badge badge-green">Dipilih</span>' : ''}
+        </button>
+        ${list
+          .map(
+            (c) => `
+          <button class="menu-row" data-pick-cust="${c.id}">
+            <div class="menu-row-left">
+              <div class="cust-avatar">${escapeHtml((c.name || '?')[0].toUpperCase())}</div>
+              <div>
+                <div class="menu-row-title">${escapeHtml(c.name)}</div>
+                <div class="menu-row-sub">${escapeHtml(c.phone || '-')} • ${escapeHtml(c.address || '-')}</div>
+              </div>
+            </div>
+            ${String(state.checkoutForm.customer_id) === String(c.id) ? '<span class="badge badge-green">Dipilih</span>' : ''}
+          </button>`
+          )
+          .join('')}
+      `;
+      box.querySelectorAll('[data-pick-cust]').forEach((b) => {
+        b.onclick = () => {
+          state.checkoutForm.customer_id = b.dataset.pickCust;
+          closeModal();
+          render();
+        };
+      });
+    };
+
+    openModal(
+      'Pilih Customer',
+      `
+      <div>
+        <div class="search-box" style="margin-bottom:12px;">
+          <span style="color:var(--text-muted);">${ICONS.search}</span>
+          <input type="text" id="cust-picker-search" placeholder="Cari nama customer..." />
+        </div>
+        <div class="menu-list-card" id="cust-picker-list" style="max-height:52vh;overflow-y:auto;"></div>
+      </div>
+      `
+    );
+    renderCustList();
+    document.getElementById('cust-picker-search').oninput = (e) => {
+      query = e.target.value;
+      renderCustList();
+    };
+  }
+
+  function openTxTimeModal() {
+    openModal(
+      'Waktu Transaksi',
+      `
+      <div class="form-group">
+        <label class="form-label">Pilih Tanggal & Jam Transaksi</label>
+        <input type="datetime-local" class="form-control" id="tx-time-picker" value="${escapeHtml(
+          state.checkoutForm.tx_date || nowLocalInput()
+        )}" />
+      </div>
+      <div class="grid-2">
+        <button type="button" class="btn-secondary" style="border-radius:12px;" id="tx-time-now">Waktu Sekarang</button>
+        <button type="button" class="btn-primary" style="border-radius:12px;" id="tx-time-save">Simpan</button>
+      </div>
+      `
+    );
+    document.getElementById('tx-time-now').onclick = () => {
+      document.getElementById('tx-time-picker').value = nowLocalInput();
+    };
+    document.getElementById('tx-time-save').onclick = () => {
+      state.checkoutForm.tx_date = document.getElementById('tx-time-picker').value || nowLocalInput();
+      closeModal();
+      render();
+    };
+  }
+
+  function openPayConfirmModal() {
+    if (state.cart.length === 0) {
+      showToast('Keranjang masih kosong', 'error');
+      return;
+    }
+    const totals = calcCartTotals();
+    const cf = state.checkoutForm;
+    if (cf.status === 'BELUM_LUNAS') cf.status = 'LUNAS';
+
+    openModal(
+      'Pembayaran Transaksi',
+      `
+      <form id="pay-confirm-form">
+        <div class="grand-total-banner" style="margin-top:0;">
+          <span>Grand Total</span>
+          <span>${formatRpSpaced(totals.grandTotal)}</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Metode Pembayaran</label>
+          <select class="form-control" id="pay-method-select">
+            ${state.paymentMethods
+              .map(
+                (p) =>
+                  `<option value="${p.id}" ${
+                    String(cf.payment_method_id) === String(p.id) ? 'selected' : ''
+                  }>${escapeHtml(p.name)}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status Pembayaran</label>
+          <select class="form-control" id="pay-status-select">
+            <option value="LUNAS" ${cf.status === 'LUNAS' ? 'selected' : ''}>LUNAS (Bayar Penuh)</option>
+            <option value="DP" ${cf.status === 'DP' ? 'selected' : ''}>BAYAR SEBAGIAN (DP)</option>
+          </select>
+        </div>
+        <div class="form-group" id="pay-dp-wrap" style="display:${cf.status === 'DP' ? 'block' : 'none'};">
+          <label class="form-label">Nominal DP / Dibayar (Rp)</label>
+          <input type="number" class="form-control" id="pay-dp-input" min="1" max="${totals.grandTotal}" value="${escapeHtml(
+            cf.paid_amount || ''
+          )}" placeholder="Masukkan nominal DP" />
+        </div>
+        <button type="submit" class="btn-primary">Selesaikan & Buat Nota</button>
+      </form>
+      `
+    );
+
+    const statusSel = document.getElementById('pay-status-select');
+    const dpWrap = document.getElementById('pay-dp-wrap');
+    statusSel.onchange = () => {
+      dpWrap.style.display = statusSel.value === 'DP' ? 'block' : 'none';
+    };
+
+    document.getElementById('pay-confirm-form').onsubmit = async (e) => {
+      e.preventDefault();
+      cf.payment_method_id = document.getElementById('pay-method-select').value;
+      cf.status = statusSel.value;
+      cf.paid_amount = cf.status === 'DP' ? document.getElementById('pay-dp-input').value : '';
+      await submitCheckout();
+    };
+  }
+
+  async function submitCheckout(overrideStatus = null) {
     if (state.cart.length === 0) {
       showToast('Keranjang masih kosong', 'error');
       return;
     }
     const cf = state.checkoutForm;
+    const finalStatus = overrideStatus || cf.status || 'LUNAS';
     const cust = state.customers.find((c) => String(c.id) === String(cf.customer_id));
     const pm = state.paymentMethods.find((p) => String(p.id) === String(cf.payment_method_id));
     const totals = calcCartTotals();
@@ -2177,8 +2743,10 @@
       payment_method_id: pm ? pm.id : null,
       payment_method_name: pm ? pm.name : 'Tunai',
       cashier_name: state.settings.operator_name || 'Bayu',
-      status: cf.status,
-      paid_amount: cf.status === 'DP' ? Number(cf.paid_amount || 0) : cf.status === 'LUNAS' ? totals.grandTotal : 0,
+      status: finalStatus,
+      paid_amount:
+        finalStatus === 'DP' ? Number(cf.paid_amount || 0) : finalStatus === 'LUNAS' ? totals.grandTotal : 0,
+      extra_discount: totals.globalDiscountAmount,
       notes: cf.notes,
       tx_date: cf.tx_date ? `${cf.tx_date}:00`.slice(0, 19) : undefined,
       items: state.cart
@@ -2197,7 +2765,9 @@
       state.editingTxId = null;
       state.checkoutForm.notes = '';
       state.checkoutForm.paid_amount = '';
+      state.checkoutForm.status = 'LUNAS';
       state.checkoutForm.tx_date = nowLocalInput();
+      state.checkoutForm.globalDiscount = { type: 'percent', value: 0 };
       state.selectedTx = saved;
       closeModal();
       await navigate('receipt');
@@ -2613,7 +3183,13 @@
       };
     });
     document.querySelectorAll('[data-action="submit-checkout"]').forEach((b) => {
-      b.onclick = submitCheckout;
+      b.onclick = () => submitCheckout();
+    });
+    document.querySelectorAll('[data-action="open-global-discount"]').forEach((b) => {
+      b.onclick = openGlobalDiscountModal;
+    });
+    document.querySelectorAll('[data-action="summary-pay-later"]').forEach((b) => {
+      b.onclick = () => submitCheckout('BELUM_LUNAS');
     });
     document.querySelectorAll('[data-action="cancel-edit-tx"]').forEach((b) => {
       b.onclick = () => {
@@ -2705,12 +3281,78 @@
       };
     });
 
+    document.querySelectorAll('[data-pos-dec]').forEach((b) => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.posDec);
+        const item = state.cart[idx];
+        if (!item) return;
+        if (item.qty > 1) {
+          item.qty -= 1;
+        } else {
+          state.cart.splice(idx, 1);
+        }
+        render();
+      };
+    });
+
+    document.querySelectorAll('[data-pos-inc]').forEach((b) => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.posInc);
+        const item = state.cart[idx];
+        if (!item) return;
+        const prod = state.products.find((p) => String(p.id) === String(item.product_id));
+        if (prod && !state.settings.allow_zero_stock && item.qty >= prod.stock) {
+          showToast(`Stok ${prod.name} hanya tersisa ${prod.stock}`, 'error');
+          return;
+        }
+        item.qty += 1;
+        render();
+      };
+    });
+
+    document.querySelectorAll('[data-edit-cart-pos]').forEach((b) => {
+      b.onclick = () => openEditCartItemModal(Number(b.dataset.editCartPos));
+    });
+
+    document.querySelectorAll('[data-action="confirm-clear-cart"]').forEach((b) => {
+      b.onclick = openClearCartModal;
+    });
+
     document.querySelectorAll('[data-action="open-custom-item"]').forEach((b) => {
       b.onclick = openCustomItemModal;
     });
 
     document.querySelectorAll('[data-action="open-cart-modal"]').forEach((b) => {
       b.onclick = openCartModal;
+    });
+
+    // Ringkasan Checkout Summary events
+    document.querySelectorAll('[data-action="goto-pos-add"]').forEach((b) => {
+      b.onclick = () => navigate('pos');
+    });
+    document.querySelectorAll('[data-edit-cart-item]').forEach((el) => {
+      el.onclick = () => openEditCartItemModal(Number(el.dataset.editCartItem));
+    });
+    document.querySelectorAll('[data-action="open-global-discount"]').forEach((b) => {
+      b.onclick = openGlobalDiscountModal;
+    });
+    document.querySelectorAll('[data-action="open-customer-picker"]').forEach((b) => {
+      b.onclick = openCustomerPickerModal;
+    });
+    document.querySelectorAll('[data-action="open-tx-time-modal"]').forEach((b) => {
+      b.onclick = openTxTimeModal;
+    });
+    const sumNotes = document.getElementById('summary-notes-input');
+    if (sumNotes) {
+      sumNotes.oninput = (e) => {
+        state.checkoutForm.notes = e.target.value;
+      };
+    }
+    document.querySelectorAll('[data-action="summary-pay-later"]').forEach((b) => {
+      b.onclick = () => submitCheckout('BELUM_LUNAS');
+    });
+    document.querySelectorAll('[data-action="summary-pay-now"]').forEach((b) => {
+      b.onclick = openPayConfirmModal;
     });
 
     document.querySelectorAll('[data-action="pos-scan"]').forEach((b) => {
@@ -3680,15 +4322,23 @@
       sell_price: it.sell_price,
       discount_pct: it.discount_pct || 0
     }));
+    const itemDiscSum = (tx.items || []).reduce((acc, it) => {
+      const g = Number(it.sell_price || 0) * Number(it.qty || 0);
+      return acc + Math.round((g * Number(it.discount_pct || 0)) / 100);
+    }, 0);
+    const extraDisc = Math.max(0, Number(tx.discount_total || 0) - itemDiscSum);
+
     state.checkoutForm = {
       customer_id: tx.customer_id ? String(tx.customer_id) : '',
       payment_method_id: tx.payment_method_id ? String(tx.payment_method_id) : '',
       status: tx.status,
       paid_amount: String(tx.paid_amount || 0),
       notes: tx.notes || '',
-      tx_date: (tx.tx_date || nowLocalInput()).slice(0, 16)
+      tx_date: (tx.tx_date || nowLocalInput()).slice(0, 16),
+      globalDiscount: extraDisc > 0 ? { type: 'amount', value: extraDisc } : { type: 'percent', value: 0 }
     };
-    await navigate('pos');
+    await refreshDataForRoute('pos');
+    await navigate('checkout_summary');
     showToast(`Mengedit transaksi ${tx.tx_number}`);
   }
 

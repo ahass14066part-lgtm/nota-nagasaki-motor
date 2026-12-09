@@ -121,7 +121,7 @@ async function handleApiRequest({ method, urlObj, readBody, port = 3000 }) {
     const itemsAgg = await db.get(
       `SELECT
         COALESCE(SUM(ti.qty), 0) AS items_sold,
-        COALESCE(SUM((ti.sell_price * (1 - ti.discount_pct / 100.0) - ti.buy_price) * ti.qty), 0) AS profit
+        COALESCE(SUM(ti.buy_price * ti.qty), 0) AS total_cost
       FROM transaction_items ti
       JOIN transactions t ON t.id = ti.transaction_id
       WHERE t.tx_date >= ? AND t.tx_date <= ?`,
@@ -129,6 +129,7 @@ async function handleApiRequest({ method, urlObj, readBody, port = 3000 }) {
     );
 
     const totalSales = todayTx.reduce((acc, row) => acc + Number(row.grand_total || 0), 0);
+    const totalProfit = Math.round(totalSales - Number(itemsAgg?.total_cost || 0));
 
     const baseDate = new Date(`${today}T12:00:00`);
     const days = [];
@@ -161,7 +162,7 @@ async function handleApiRequest({ method, urlObj, readBody, port = 3000 }) {
       status: 200,
       body: {
         today,
-        profit: Math.round(Number(itemsAgg?.profit || 0)),
+        profit: totalProfit,
         transactionsTotal: totalSales,
         transactionsCount: todayTx.length,
         itemsSold: Number(itemsAgg?.items_sold || 0),
@@ -946,7 +947,7 @@ async function handleApiRequest({ method, urlObj, readBody, port = 3000 }) {
     const profitAgg = await db.get(
       `SELECT
         COALESCE(SUM(ti.qty), 0) AS total_qty,
-        COALESCE(SUM((ti.sell_price * (1 - ti.discount_pct / 100.0) - ti.buy_price) * ti.qty), 0) AS gross_profit
+        COALESCE(SUM(ti.buy_price * ti.qty), 0) AS total_cost
       FROM transaction_items ti
       JOIN transactions t ON t.id = ti.transaction_id
       WHERE t.tx_date >= ? AND t.tx_date <= ?`,
@@ -978,7 +979,7 @@ async function handleApiRequest({ method, urlObj, readBody, port = 3000 }) {
       [sDt, eDt]
     );
 
-    const grossProfit = Math.round(Number(profitAgg?.gross_profit || 0));
+    const grossProfit = Math.round(Number(txSummary?.total_omzet || 0) - Number(profitAgg?.total_cost || 0));
     const totalExpense = Number(expAgg?.total_expense || 0);
 
     return {
